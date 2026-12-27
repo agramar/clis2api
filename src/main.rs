@@ -361,7 +361,7 @@ async fn chat(
     if !request.stream {
         let snapshot = run.wait().await;
         if snapshot.status != Status::Completed {
-            return Err(chat_failure(snapshot.error.as_deref()));
+            return Ok(chat_failure(&snapshot));
         }
         return Ok(Json(json!({"id": id, "object": "chat.completion", "created": created, "model": model,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": snapshot.result}, "finish_reason": "stop"}],
@@ -393,7 +393,11 @@ async fn chat(
                     }
                     yield Ok(Event::default().data(chunk(json!({}), Some("stop")).to_string()));
                 } else {
-                    yield Ok(Event::default().data(json!({"error": {"code": snapshot.error.unwrap_or_else(|| "run_failed".into())}}).to_string()));
+                    yield Ok(Event::default().data({
+                        let code = snapshot.error.unwrap_or_else(|| "run_failed".into());
+                        let message = snapshot.error_message.unwrap_or_else(|| code.clone());
+                        json!({"error": {"code": code, "message": message}})
+                    }.to_string()));
                 }
                 yield Ok(Event::default().data("[DONE]"));
                 break;
@@ -406,15 +410,22 @@ async fn chat(
         .into_response())
 }
 
-fn chat_failure(code: Option<&str>) -> ApiError {
-    match code {
-        Some("rate_limited") => ApiError(StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+fn chat_failure(snapshot: &runs::Snapshot) -> Response {
+    let (status, code) = match snapshot.error.as_deref() {
+        Some("usage_limit_reached") => (StatusCode::TOO_MANY_REQUESTS, "usage_limit_reached"),
+        Some("rate_limited") => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
         Some("authentication_required") => {
-            ApiError(StatusCode::BAD_GATEWAY, "agent_authentication_required")
+            (StatusCode::BAD_GATEWAY, "agent_authentication_required")
         }
-        Some("timeout") => ApiError(StatusCode::GATEWAY_TIMEOUT, "timeout"),
-        _ => ApiError(StatusCode::BAD_GATEWAY, "agent_failed"),
-    }
+        Some("timeout") => (StatusCode::GATEWAY_TIMEOUT, "timeout"),
+        _ => (StatusCode::BAD_GATEWAY, "agent_failed"),
+    };
+    let message = snapshot.error_message.as_deref().unwrap_or(code);
+    (
+        status,
+        Json(json!({"error": {"code": code, "message": message}})),
+    )
+        .into_response()
 }
 
 fn normalized_usage(usage: Option<&adapter::Usage>) -> Value {

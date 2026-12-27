@@ -154,6 +154,20 @@ API 실행은 기본적으로 세션을 유지하지 않습니다. 새 세션을
 
 서버 토큰을 설정했다면 `Authorization: Bearer <token>` 헤더로 보냅니다. 채팅은 문자열 메시지를 받으며 일반 응답과 SSE를 지원합니다. CLI 쪽 도구는 read-only 프로필로 동작할 수 있습니다. 모델, 세션, MCP, 스키마 옵션은 실행 API에서 사용할 수 있습니다. OpenAI 방식의 클라이언트 함수 호출과 멀티모달 입력은 아직 지원하지 않습니다.
 
+### 오류
+
+실패한 실행은 `status`가 `"failed"` 또는 `"timed_out"`이고, `error`에 아래 코드가 들어갑니다. 채팅은 해당하는 HTTP 상태를 반환합니다. 스트리밍 채팅은 이미 `200`으로 시작했으므로 `[DONE]` 전에 실행 코드를 담은 `{"error": {"code", "message"}}`를 스트림으로 보냅니다.
+
+| 실행의 `error` | 채팅 상태와 코드 | 의미 |
+| --- | --- | --- |
+| `usage_limit_reached` | `429 usage_limit_reached` | 계정의 사용량을 모두 소진함. 초기화될 때까지 기다려야 함 |
+| `rate_limited` | `429 rate_limited` | 짧은 시간에 요청이 너무 많음. 잠시 후 재시도 |
+| `authentication_required` | `502 agent_authentication_required` | CLI에 로그인되어 있지 않음 |
+| `timeout` | `504 timeout` | `timeout_seconds`를 초과함 |
+| 기타 | `502 agent_failed` | 그 밖의 실패 |
+
+`usage_limit_reached`와 `rate_limited`에서는 CLI의 원문 메시지를 실행의 `error_message`와 채팅 오류의 `message`로 전달합니다. 여기에 한도가 초기화되는 시각이 들어 있는 경우가 많습니다. CLI가 메시지를 stderr에만 출력하면 실행의 `error_message`는 `null`입니다. 다른 오류의 원문은 경로나 계정 정보가 들어 있을 수 있어 반환하지 않습니다. 코드는 CLI의 문구를 보고 정하므로, 알려지지 않은 문구는 다른 코드로 표시될 수 있습니다.
+
 ## 구조
 
 - `adapter.rs`: `AgentAdapter`가 CLI 탐색, 지원 기능, 프로세스 명령 생성, 정규화된 이벤트 파싱을 정의합니다. 새 구현을 `main.rs`에 등록하면 API나 스케줄러를 바꾸지 않고 제공자를 추가할 수 있습니다.

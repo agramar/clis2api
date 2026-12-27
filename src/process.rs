@@ -106,9 +106,23 @@ pub async fn execute(
 pub fn classify_error(message: &str) -> &'static str {
     let message = message.to_ascii_lowercase();
     if [
+        "usage limit",
+        "usage_limit_reached",
+        "hit your limit",
+        "session limit",
+        "weekly limit",
+        "daily quota",
+        "quota will reset",
+        "insufficient_quota",
+        "credit balance",
+    ]
+    .iter()
+    .any(|s| message.contains(s))
+    {
+        "usage_limit_reached"
+    } else if [
         "rate limit",
         "rate_limited",
-        "usage limit",
         "quota",
         "too many requests",
         "429",
@@ -304,6 +318,20 @@ pub mod tests {
         .await
         .expect("subprocess timed out");
         (result, messages)
+    }
+
+    #[test]
+    fn exhausted_usage_is_distinct_from_rate_limits() {
+        for message in [
+            "You\u{2019}ve hit your usage limit. Try again at 3:55 PM.",
+            "You've hit your limit",
+            "usage_limit_reached: CLI exited with 1",
+        ] {
+            assert_eq!(classify_error(message), "usage_limit_reached", "{message}");
+        }
+        for message in ["Rate limit exceeded", "HTTP 429", "Quota exceeded"] {
+            assert_eq!(classify_error(message), "rate_limited", "{message}");
+        }
     }
 
     #[tokio::test]

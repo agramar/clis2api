@@ -131,12 +131,15 @@ pub struct Snapshot {
     pub session_id: Option<Uuid>,
     pub usage: Option<Usage>,
     pub error: Option<String>,
+    /// The CLI's own message, set only for usage and rate limits.
+    pub error_message: Option<String>,
 }
 
 struct Record {
     snapshot: Snapshot,
     events: Vec<Event>,
     last_error: Option<String>,
+    limit_message: Option<(&'static str, String)>,
     native_session_id: Option<String>,
     tools: HashMap<String, String>,
     deltas: String,
@@ -165,6 +168,7 @@ impl Run {
             session_id,
             usage: None,
             error: None,
+            error_message: None,
         };
         let (changed, _) = watch::channel(0);
         let (cancel, _) = watch::channel(false);
@@ -173,6 +177,7 @@ impl Run {
                 snapshot,
                 events: vec![],
                 last_error: None,
+                limit_message: None,
                 native_session_id: None,
                 tools: HashMap::new(),
                 deltas: String::new(),
@@ -207,6 +212,11 @@ impl Run {
         if status.terminal() {
             record.finished = Some(Instant::now());
         }
+        record.snapshot.error_message = record
+            .limit_message
+            .clone()
+            .filter(|(code, _)| error.as_deref() == Some(*code))
+            .map(|(_, message)| message);
         record.snapshot.error = error;
         let kind = match status {
             Status::Queued => "run.queued",
@@ -297,7 +307,14 @@ impl Run {
             AgentEvent::Error(message) => {
                 let code = process::classify_error(&message);
                 record.last_error = Some(code.to_owned());
-                ("agent.error", json!({"code": code}))
+                // Other messages can hold paths or account details, so only their code is exposed.
+                if matches!(code, "usage_limit_reached" | "rate_limited") {
+                    let message: String = message.chars().take(500).collect();
+                    record.limit_message = Some((code, message.clone()));
+                    ("agent.error", json!({"code": code, "message": message}))
+                } else {
+                    ("agent.error", json!({"code": code}))
+                }
             }
         };
         self.publish(&mut record, kind, data);
@@ -567,6 +584,28 @@ mod tests {
             json!({"agent": agent, "prompt": "test", "timeout_seconds": timeout_seconds}),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn only_limit_errors_expose_the_cli_message() {
+        for (text, code, message) in [
+            (
+                "Usage limit reached, resets at 3 PM",
+                "usage_limit_reached",
+                Some("Usage limit reached, resets at 3 PM"),
+            ),
+            ("cannot open /home/me/secret", "execution_failed", None),
+        ] {
+            let run = Run::new(&request("codex", 1), None);
+            run.on_event(AgentEvent::Error(text.into()));
+            let recorded = run.record.lock().unwrap().last_error.clone();
+            run.status(Status::Failed, recorded);
+            let snapshot = run.snapshot();
+            assert_eq!(snapshot.error.as_deref(), Some(code));
+            assert_eq!(snapshot.error_message.as_deref(), message);
+            let events = json!(run.events_after(0).0).to_string();
+            assert_eq!(events.contains(text), message.is_some());
+        }
     }
 
     #[test]

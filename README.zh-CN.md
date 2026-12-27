@@ -154,6 +154,20 @@ API 运行默认不保留会话。要启动新会话，请将 `persist_session` 
 
 如果设置了服务器令牌，请通过 `Authorization: Bearer <token>` 发送。聊天接口接受字符串消息，支持普通响应和 SSE。CLI 端的工具可能会以 read-only 配置运行。模型、会话、MCP 和模式选项可通过运行 API 使用。目前尚不支持 OpenAI 风格的客户端函数调用和多模态输入。
 
+### 错误
+
+失败的运行的 `status` 为 `"failed"` 或 `"timed_out"`，`error` 中包含以下代码之一。聊天接口返回对应的 HTTP 状态。流式聊天已经以 `200` 开始，因此会在 `[DONE]` 之前通过流发送包含运行代码的 `{"error": {"code", "message"}}`。
+
+| 运行的 `error` | 聊天状态和代码 | 含义 |
+| --- | --- | --- |
+| `usage_limit_reached` | `429 usage_limit_reached` | 账户的使用额度已用完，需要等待重置 |
+| `rate_limited` | `429 rate_limited` | 短时间内请求过多，请稍后重试 |
+| `authentication_required` | `502 agent_authentication_required` | CLI 未登录 |
+| `timeout` | `504 timeout` | 超过了 `timeout_seconds` |
+| 其他 | `502 agent_failed` | 其他失败 |
+
+对于 `usage_limit_reached` 和 `rate_limited`，CLI 的原始消息会放在运行的 `error_message` 和聊天错误的 `message` 中，其中通常包含额度重置的时间。如果 CLI 只将消息输出到 stderr，运行的 `error_message` 为 `null`。其他错误的原始消息可能包含路径或账户信息，因此不会返回。代码根据 CLI 的措辞判断，未识别的消息可能会显示为其他代码。
+
 ## 架构
 
 - `adapter.rs`：`AgentAdapter` 定义 CLI 检测、功能声明、进程命令创建和规范化的事件解析。在 `main.rs` 中注册新的实现即可添加提供商，无需更改 API 或调度器。

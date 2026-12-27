@@ -154,6 +154,20 @@ API の実行は、既定ではセッションを保持しません。新しい�
 
 サーバートークンを設定した場合は、`Authorization: Bearer <token>` として送信します。チャットは文字列のメッセージを受け付け、通常のレスポンスと SSE に対応します。CLI 側のツールは read-only プロファイルで動作することがあります。モデル、セッション、MCP、スキーマのオプションは実行 API で使用できます。OpenAI 形式のクライアント関数呼び出しとマルチモーダル入力には、まだ対応していません。
 
+### エラー
+
+失敗した実行は `status` が `"failed"` または `"timed_out"` になり、`error` に次のいずれかのコードが入ります。チャットは対応する HTTP ステータスを返します。ストリーミングのチャットはすでに `200` で始まっているため、`[DONE]` の前に、実行のコードを含む `{"error": {"code", "message"}}` をストリームで送ります。
+
+| 実行の `error` | チャットのステータスとコード | 意味 |
+| --- | --- | --- |
+| `usage_limit_reached` | `429 usage_limit_reached` | アカウントの使用量の上限に達した。リセットされるまで待つ必要がある |
+| `rate_limited` | `429 rate_limited` | 短時間のリクエストが多すぎる。しばらくしてから再試行する |
+| `authentication_required` | `502 agent_authentication_required` | CLI にログインしていない |
+| `timeout` | `504 timeout` | `timeout_seconds` を超えた |
+| その他 | `502 agent_failed` | その他の失敗 |
+
+`usage_limit_reached` と `rate_limited` では、CLI の元のメッセージが実行の `error_message` とチャットエラーの `message` に入ります。上限がリセットされる時刻が含まれていることもよくあります。CLI がメッセージを stderr にのみ出力した場合、実行の `error_message` は `null` です。その他のエラーの元のメッセージには、パスやアカウント情報が含まれる可能性があるため返しません。コードは CLI の文言から判定するため、未知のメッセージは別のコードになることがあります。
+
 ## アーキテクチャ
 
 - `adapter.rs`：`AgentAdapter` が、CLI の検出、対応機能、プロセスのコマンド生成、正規化されたイベントの解析を定義します。新しい実装を `main.rs` に登録すれば、API やスケジューラーを変更せずにプロバイダーを追加できます。

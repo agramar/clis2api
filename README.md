@@ -152,6 +152,20 @@ Example chat request:
 
 When configured, send the server token as `Authorization: Bearer <token>`. Chat accepts string messages and supports normal responses or SSE. CLI-side tools may operate with the read-only profile. Native model, session, MCP and schema options are available through the run API. OpenAI-style client function calling and multimodal input are pending.
 
+### Errors
+
+A failed run has `status: "failed"` or `"timed_out"` and one of these codes in `error`. Chat returns the matching HTTP status. A streaming chat has already started with `200`, so it sends `{"error": {"code", "message"}}` in the stream before `[DONE]`, with the run code.
+
+| Run `error` | Chat status and code | Meaning |
+| --- | --- | --- |
+| `usage_limit_reached` | `429 usage_limit_reached` | The account's usage allowance is used up. Wait for it to reset |
+| `rate_limited` | `429 rate_limited` | Too many requests in a short time. Retry later |
+| `authentication_required` | `502 agent_authentication_required` | The CLI is not logged in |
+| `timeout` | `504 timeout` | `timeout_seconds` was exceeded |
+| other | `502 agent_failed` | Any other failure |
+
+For `usage_limit_reached` and `rate_limited`, the CLI's own message, which often says when the limit resets, is in `error_message` on the run and in `message` in chat errors. It is `null` on the run if the CLI printed it only to stderr. Messages for other errors are not returned, because they can contain paths or account details. Codes are derived from the CLI's wording, so an unfamiliar message can be reported as another code.
+
 ## Architecture
 
 - `adapter.rs`: `AgentAdapter` defines discovery, capabilities, process command creation and normalized event parsing. Register new implementations in `main.rs` to add providers without changing the API or scheduler.
