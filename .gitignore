@@ -1,0 +1,16 @@
+/target/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated documentation site
+/_site/
+__pycache__/

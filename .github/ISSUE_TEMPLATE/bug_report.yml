@@ -1,0 +1,35 @@
+name: Bug report
+description: Report something that does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English, 한국어, 中文 and 日本語 are all welcome. Remove tokens and account details before posting. Report vulnerabilities through the Security tab instead.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the request body and the response or SSE events if possible.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options: [Codex, Claude Code, OpenCode, Antigravity, Copilot, Gemini, Qwen, Grok, Not agent-specific]
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: clis2api version or commit, agent CLI version, and operating system
+    validations:
+      required: true
